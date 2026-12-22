@@ -274,17 +274,17 @@ public extension Kit {
     }
 
     static func emulate(transferData: TransferData, contract: WalletContract, network: Network) async throws -> EmulateResult {
-        let transactionSender = TransactionSender(api: api(network: network), contract: contract)
+        let transactionSender = TransactionSender(api: api(network: network), contract: contract, cache: .shared(network: network))
         return try await transactionSender.emulate(transferData: transferData)
     }
 
     static func boc(transferData: TransferData, contract: WalletContract, secretKey: Data, network: Network) async throws -> String {
-        let transactionSender = TransactionSender(api: api(network: network), contract: contract)
+        let transactionSender = TransactionSender(api: api(network: network), contract: contract, cache: .shared(network: network))
         return try await transactionSender.boc(transferData: transferData, secretKey: secretKey)
     }
 
     static func send(boc: String, contract: WalletContract, network: Network) async throws {
-        let transactionSender = TransactionSender(api: api(network: network), contract: contract)
+        let transactionSender = TransactionSender(api: api(network: network), contract: contract, cache: .shared(network: network))
         try await transactionSender.send(boc: boc)
     }
 

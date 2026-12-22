@@ -43,5 +43,14 @@ let package = Package(
                 .product(name: "HsExtensions", package: "HsExtensions.Swift"),
             ]
         ),
+        .testTarget(
+            name: "TonKitTests",
+            dependencies: [
+                "TonKit",
+                "BigInt",
+                .product(name: "TonAPI", package: "ton-api-swift"),
+                .product(name: "TonSwift", package: "ton-swift"),
+            ]
+        ),
     ]
 )

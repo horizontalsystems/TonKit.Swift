@@ -6,25 +6,42 @@ import TonSwift
 class TransactionSender {
     private let api: IApi
     private let contract: WalletContract
+    private let cache: TransferContextCache
 
-    init(api: IApi, contract: WalletContract) {
+    init(api: IApi, contract: WalletContract, cache: TransferContextCache) {
         self.api = api
         self.contract = contract
+        self.cache = cache
     }
 
     private func safeTimeout(TTL: UInt64 = 5 * 60) async -> UInt64 {
+        if let networkTime = cache.networkTime {
+            return UInt64(networkTime) + TTL
+        }
+
         do {
             let rawTime = try await api.getRawTime()
+            cache.set(networkTime: TimeInterval(rawTime))
             return UInt64(rawTime) + TTL
         } catch {
             return UInt64(Date().timeIntervalSince1970) + TTL
         }
     }
 
+    private func accountStatus(address: Address) async throws -> Account.Status {
+        if cache.isActive(address: address) {
+            return .active
+        }
+
+        let status = try await api.getAccount(address: address).status
+        cache.set(status: status, address: address)
+        return status
+    }
+
     private func boc(transferData: TransferData, signer: WalletTransferSigner) async throws -> String {
         let seqno = try await api.getAccountSeqno(address: transferData.sender)
         var timeout = await safeTimeout()
-        let account = try await api.getAccount(address: transferData.sender)
+        let accountStatus = try await accountStatus(address: transferData.sender)
 
         if let validUntil = transferData.validUntil {
             timeout = min(timeout, UInt64(validUntil))
@@ -38,7 +55,7 @@ class TransactionSender {
             internalMessages: transferData.internalMessages,
             timeout: timeout,
             signer: signer,
-            accountStatus: account.status
+            accountStatus: accountStatus
         )
     }
 }
