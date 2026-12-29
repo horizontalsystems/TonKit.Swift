@@ -39,6 +39,36 @@ TonKit.start()
 TonKit.stop()
 ```
 
+### Sending with an external signer
+
+The kit never needs a seed or a secret key. Implement `ISigner` over whatever holds the key (keychain, hardware key) and pass it when a transfer is signed:
+
+```swift
+struct MySigner: ISigner {
+    let publicKey: Data // 32-byte ed25519 public key of the wallet
+
+    func sign(message: Data) async throws -> Data {
+        // message: the 32-byte representation hash of the wallet's signing-message cell
+        // return the 64-byte ed25519 signature (R || S) over exactly these bytes
+    }
+}
+
+let signer = MySigner(publicKey: publicKey)
+let contract = try Kit.contract(publicKey: signer.publicKey) // V4R2; Kit.address(publicKey:) gives its address
+
+let transferData = try tonKit.transferData(recipient: recipient, amount: .amount(value: value), comment: nil)
+
+let fee = try await Kit.emulate(transferData: transferData, contract: contract, network: .mainNet) // no signer involved
+let boc = try await Kit.boc(transferData: transferData, contract: contract, signer: signer, network: .mainNet)
+try await Kit.send(boc: boc, contract: contract, network: .mainNet)
+```
+
+Jetton transfers and TON Connect payloads (`Kit.transferData(sender:validUntil:payloads:)`) are signed the same way: they only differ in the `TransferData`.
+
+The kit builds and hashes the message itself. It verifies the returned signature against `signer.publicKey` and the hash it asked to sign, and throws `Kit.SignError` (`invalidPublicKey`, `invalidSignatureLength`, `invalidSignature`) instead of returning a message. An error thrown by the signer, `CancellationError` included, is rethrown unchanged. The message is valid for 5 minutes from the moment it is built (or until `validUntil`, if earlier), which includes the time the signer takes.
+
+`Kit.boc(transferData:contract:secretKey:network:)` is deprecated and returns the same message as before.
+
 ## Installation
 
 ### Swift Package Manager

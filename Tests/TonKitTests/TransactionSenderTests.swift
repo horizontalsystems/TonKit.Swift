@@ -1,4 +1,5 @@
 import BigInt
+import CryptoKit
 import Foundation
 import struct TonAPI.EmulateMessageToWalletRequestParamsInner
 import TonSwift
@@ -9,8 +10,13 @@ import XCTest
 final class TransactionSenderTests: XCTestCase {
     private var date = Date(timeIntervalSince1970: 1_000_000)
 
+    private let secretKey: Data = {
+        let seed = Data(repeating: 2, count: 32)
+        return seed + (try! Curve25519.Signing.PrivateKey(rawRepresentation: seed)).publicKey.rawRepresentation
+    }()
+
     private func contract() -> WalletContract {
-        WalletV4R2(publicKey: Data(repeating: 1, count: 32))
+        WalletV4R2(publicKey: Data(secretKey.suffix(32)))
     }
 
     private func transferData(sender: Address) -> TransferData {
@@ -36,10 +42,10 @@ final class TransactionSenderTests: XCTestCase {
         let api = MockApi(status: .active)
         let (sender, transferData) = try sender(api: api, cache: cache())
 
-        _ = try await sender.boc(transferData: transferData, secretKey: Data(repeating: 2, count: 64))
+        _ = try await sender.boc(transferData: transferData, secretKey: secretKey)
         XCTAssertEqual(api.calls, ["seqno", "time", "account"])
 
-        _ = try await sender.boc(transferData: transferData, secretKey: Data(repeating: 2, count: 64))
+        _ = try await sender.boc(transferData: transferData, secretKey: secretKey)
         XCTAssertEqual(api.calls, ["seqno", "time", "account", "seqno"])
     }
 
@@ -47,9 +53,9 @@ final class TransactionSenderTests: XCTestCase {
         let api = MockApi(status: .uninit)
         let (sender, transferData) = try sender(api: api, cache: cache())
 
-        let first = try await sender.boc(transferData: transferData, secretKey: Data(repeating: 2, count: 64))
+        let first = try await sender.boc(transferData: transferData, secretKey: secretKey)
         api.status = .active
-        let second = try await sender.boc(transferData: transferData, secretKey: Data(repeating: 2, count: 64))
+        let second = try await sender.boc(transferData: transferData, secretKey: secretKey)
 
         XCTAssertEqual(api.calls, ["seqno", "time", "account", "seqno", "account"])
         // the state init rides only the message to the undeployed wallet
@@ -60,9 +66,9 @@ final class TransactionSenderTests: XCTestCase {
         let api = MockApi(status: .active)
         let (sender, transferData) = try sender(api: api, cache: cache())
 
-        _ = try await sender.boc(transferData: transferData, secretKey: Data(repeating: 2, count: 64))
+        _ = try await sender.boc(transferData: transferData, secretKey: secretKey)
         date = date.addingTimeInterval(601)
-        _ = try await sender.boc(transferData: transferData, secretKey: Data(repeating: 2, count: 64))
+        _ = try await sender.boc(transferData: transferData, secretKey: secretKey)
 
         XCTAssertEqual(api.calls, ["seqno", "time", "account", "seqno", "time", "account"])
     }
@@ -82,8 +88,8 @@ final class TransactionSenderTests: XCTestCase {
         api.timeFails = true
         let (sender, transferData) = try sender(api: api, cache: cache())
 
-        _ = try await sender.boc(transferData: transferData, secretKey: Data(repeating: 2, count: 64))
-        _ = try await sender.boc(transferData: transferData, secretKey: Data(repeating: 2, count: 64))
+        _ = try await sender.boc(transferData: transferData, secretKey: secretKey)
+        _ = try await sender.boc(transferData: transferData, secretKey: secretKey)
 
         XCTAssertEqual(api.calls, ["seqno", "time", "account", "seqno", "time"])
     }

@@ -278,6 +278,26 @@ public extension Kit {
         return try await transactionSender.emulate(transferData: transferData)
     }
 
+    /// The V4R2 wallet contract of an ed25519 public key (32 bytes).
+    static func contract(publicKey: Data) throws -> WalletContract {
+        try SignatureVerifier.validate(publicKey: publicKey)
+        return WalletV4R2(publicKey: Data(publicKey))
+    }
+
+    /// The address of the V4R2 wallet of an ed25519 public key (32 bytes).
+    static func address(publicKey: Data) throws -> Address {
+        try contract(publicKey: publicKey).address()
+    }
+
+    /// Builds the external message of a transfer and has `signer` sign it. The signer receives the 32-byte hash
+    /// of the wallet's signing message; its 64-byte signature is verified against `signer.publicKey` before the
+    /// message is returned. `contract` must be the wallet of that key, or the network refuses the message.
+    static func boc(transferData: TransferData, contract: WalletContract, signer: any ISigner, network: Network) async throws -> String {
+        let transactionSender = TransactionSender(api: api(network: network), contract: contract, cache: .shared(network: network))
+        return try await transactionSender.boc(transferData: transferData, signer: signer)
+    }
+
+    @available(*, deprecated, message: "Use boc(transferData:contract:signer:network:) with an ISigner, so that the secret key stays outside the kit")
     static func boc(transferData: TransferData, contract: WalletContract, secretKey: Data, network: Network) async throws -> String {
         let transactionSender = TransactionSender(api: api(network: network), contract: contract, cache: .shared(network: network))
         return try await transactionSender.boc(transferData: transferData, secretKey: secretKey)
@@ -308,6 +328,15 @@ public extension Kit {
 public extension Kit {
     enum SyncError: Error {
         case notStarted
+    }
+
+    enum SignError: Error {
+        /// The signer's public key is not a 32-byte ed25519 key.
+        case invalidPublicKey
+        /// The signer returned something other than 64 bytes.
+        case invalidSignatureLength
+        /// The signature is not valid for the signer's public key and the bytes it was asked to sign.
+        case invalidSignature
     }
 
     enum WalletError: Error {
