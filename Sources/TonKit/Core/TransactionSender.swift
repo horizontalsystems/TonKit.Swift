@@ -38,7 +38,7 @@ class TransactionSender {
         return status
     }
 
-    private func boc(transferData: TransferData, signer: WalletTransferSigner) async throws -> String {
+    private func context(transferData: TransferData) async throws -> (seqno: UInt64, timeout: UInt64, accountStatus: Account.Status) {
         let seqno = try await api.getAccountSeqno(address: transferData.sender)
         var timeout = await safeTimeout()
         let accountStatus = try await accountStatus(address: transferData.sender)
@@ -47,28 +47,59 @@ class TransactionSender {
             timeout = min(timeout, UInt64(validUntil))
         }
 
-        return try ExternalMessageTransferBuilder.externalMessageTransfer(
-            contract: contract,
-            sender: transferData.sender,
-            sendMode: transferData.sendMode,
-            seqno: UInt64(seqno),
-            internalMessages: transferData.internalMessages,
-            timeout: timeout,
-            signer: signer,
-            accountStatus: accountStatus
-        )
+        return (UInt64(seqno), timeout, accountStatus)
     }
 }
 
 extension TransactionSender {
     func emulate(transferData: TransferData) async throws -> EmulateResult {
-        let boc = try await boc(transferData: transferData, signer: WalletTransferEmptyKeySigner())
+        let context = try await context(transferData: transferData)
+
+        let boc = try ExternalMessageTransferBuilder.externalMessageTransfer(
+            contract: contract,
+            sender: transferData.sender,
+            sendMode: transferData.sendMode,
+            seqno: context.seqno,
+            internalMessages: transferData.internalMessages,
+            timeout: context.timeout,
+            signer: WalletTransferEmptyKeySigner(),
+            accountStatus: context.accountStatus
+        )
+
         let params: [EmulateMessageToWalletRequestParamsInner] = [.init(address: transferData.sender.toString(), balance: 1_000_000_000)]
         return try await api.emulate(boc: boc, params: params)
     }
 
+    func boc(transferData: TransferData, signer: any ISigner) async throws -> String {
+        let publicKey = Data(signer.publicKey)
+        try SignatureVerifier.validate(publicKey: publicKey)
+
+        let context = try await context(transferData: transferData)
+
+        let transfer = try ExternalMessageTransferBuilder.transfer(
+            contract: contract,
+            sendMode: transferData.sendMode,
+            seqno: context.seqno,
+            internalMessages: transferData.internalMessages,
+            timeout: context.timeout
+        )
+
+        let hash = try ExternalMessageTransferBuilder.signingHash(transfer: transfer)
+        let signature = try await Data(signer.sign(message: hash))
+        try Task.checkCancellation()
+        try SignatureVerifier.verify(signature: signature, message: hash, publicKey: publicKey)
+
+        return try ExternalMessageTransferBuilder.externalMessage(
+            contract: contract,
+            sender: transferData.sender,
+            transfer: transfer,
+            signature: signature,
+            accountStatus: context.accountStatus
+        )
+    }
+
     func boc(transferData: TransferData, secretKey: Data) async throws -> String {
-        try await boc(transferData: transferData, signer: WalletTransferSecretKeySigner(secretKey: secretKey))
+        try await boc(transferData: transferData, signer: SecretKeySigner(secretKey: secretKey))
     }
 
     func send(boc: String) async throws {

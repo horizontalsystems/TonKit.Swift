@@ -14,6 +14,13 @@ public struct ExternalMessageTransferBuilder {
         signer: WalletTransferSigner,
         accountStatus: Account.Status
     ) throws -> String {
+        let transfer = try transfer(contract: contract, sendMode: sendMode, seqno: seqno, internalMessages: internalMessages, timeout: timeout)
+        let signature = try transfer.signMessage(signer: signer)
+
+        return try externalMessage(contract: contract, sender: sender, transfer: transfer, signature: signature, accountStatus: accountStatus)
+    }
+
+    static func transfer(contract: WalletContract, sendMode: SendMode, seqno: UInt64, internalMessages: [MessageRelaxed], timeout: UInt64?) throws -> WalletTransfer {
         let transferData = WalletTransferData(
             seqno: seqno,
             messages: internalMessages,
@@ -21,10 +28,17 @@ public struct ExternalMessageTransferBuilder {
             timeout: timeout
         )
 
-        let transfer = try contract.createTransfer(args: transferData, messageType: .ext)
-        let signedTransfer = try transfer.signMessage(signer: signer)
+        return try contract.createTransfer(args: transferData, messageType: .ext)
+    }
+
+    /// The bytes a wallet signs: the representation hash of the signing-message cell.
+    static func signingHash(transfer: WalletTransfer) throws -> Data {
+        try transfer.signingMessage.endCell().hash()
+    }
+
+    static func externalMessage(contract: WalletContract, sender: Address, transfer: WalletTransfer, signature: Data, accountStatus: Account.Status) throws -> String {
         let body = Builder()
-        try body.store(data: signedTransfer)
+        try body.store(data: signature)
         try body.store(transfer.signingMessage)
         let transferCell = try body.endCell()
 
